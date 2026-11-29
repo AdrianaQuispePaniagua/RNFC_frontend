@@ -1,4 +1,5 @@
 import type { Club } from '../types/Club';
+import { textoVisible } from '../utils/datosApi';
 import { PIES, POSICIONES } from '../types/Jugador';
 import type { FiltrosJugadores as Filtros } from '../utils/jugadores';
 
@@ -45,7 +46,9 @@ export default function FiltrosJugadores({ filtros, clubes, nacionalidades, onCa
           >
             <option value="">Todos</option>
             {clubes.map((club) => (
-              <option key={club.id} value={club.id}>{club.nombreCorto}</option>
+              <option key={club.id} value={club.id}>
+                {textoVisible(club.nombreCorto ?? club.nombre, 'Club sin nombre')}
+              </option>
             ))}
           </select>
         </div>

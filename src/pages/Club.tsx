@@ -4,6 +4,7 @@ import ClubBanner from "../components/ClubBanner";
 import JugadorCard from "../components/JugadorCard";
 import { obtenerClubes } from "../services/clubes";
 import { obtenerJugadores } from "../services/jugadores";
+import { textoVisible } from "../utils/datosApi";
 import type { Club as ClubType } from "../types/Club";
 import type { Jugador } from "../types/Jugador";
 import { normalizar } from "../utils/jugadores";
@@ -61,7 +62,8 @@ export default function Club() {
     return jugadoresClub.filter((jugador) => {
       const nombre = normalizar(`${jugador.nombre} ${jugador.apellido}`);
       const coincideBusqueda = nombre.includes(texto) || String(jugador.dorsal).includes(texto);
-      const coincidePosicion = filtroPosicion === "Todas" || jugador.posicion === filtroPosicion;
+      const coincidePosicion =
+        filtroPosicion === "Todas" || textoVisible(jugador.posicion) === filtroPosicion;
       return coincideBusqueda && coincidePosicion;
     });
   }, [busqueda, filtroPosicion, jugadoresClub]);
@@ -122,7 +124,9 @@ export default function Club() {
             className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-800 shadow-sm focus:border-red-500 focus:outline-none focus:ring-2 focus:ring-red-200"
           >
             {clubes.map((opcion) => (
-              <option key={opcion.id} value={opcion.id}>{opcion.nombreCorto}</option>
+              <option key={opcion.id} value={opcion.id}>
+                {textoVisible(opcion.nombreCorto ?? opcion.nombre, "Club sin nombre")}
+              </option>
             ))}
           </select>
         </label>
@@ -184,9 +188,9 @@ export default function Club() {
           <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
             <h2 className="mb-4 border-b border-slate-100 pb-2 text-sm font-bold text-slate-900">Información registrada</h2>
             <dl className="space-y-3 text-sm">
-              <div className="flex justify-between gap-4"><dt className="text-slate-500">Nombre oficial</dt><dd className="text-right font-semibold text-slate-900">{club.nombre}</dd></div>
-              <div className="flex justify-between gap-4"><dt className="text-slate-500">Ciudad</dt><dd className="text-right font-semibold text-slate-900">{club.ciudad}</dd></div>
-              <div className="flex justify-between gap-4"><dt className="text-slate-500">Fundación</dt><dd className="text-right font-semibold text-slate-900">{club.fundacion}</dd></div>
+              <div className="flex justify-between gap-4"><dt className="text-slate-500">Nombre oficial</dt><dd className="text-right font-semibold text-slate-900">{textoVisible(club.nombre, "Club sin nombre")}</dd></div>
+              <div className="flex justify-between gap-4"><dt className="text-slate-500">Ciudad</dt><dd className="text-right font-semibold text-slate-900">{textoVisible(club.ciudad, "Ciudad no informada")}</dd></div>
+              <div className="flex justify-between gap-4"><dt className="text-slate-500">Fundación</dt><dd className="text-right font-semibold text-slate-900">{textoVisible(club.fundacion, "Año no informado")}</dd></div>
               <div className="flex justify-between gap-4"><dt className="text-slate-500">Jugadores</dt><dd className="text-right font-semibold text-slate-900">{jugadoresClub.length}</dd></div>
             </dl>
             <p className="mt-4 border-t border-slate-100 pt-3 text-xs leading-relaxed text-slate-500">

@@ -1,4 +1,5 @@
 import type { JugadorConClub, PieDominante, Posicion } from '../types/Jugador';
+import { textoVisible } from './datosApi';
 
 // Valores del panel de filtros ('' = Todos)
 export interface FiltrosJugadores {
@@ -33,10 +34,10 @@ export function filtrarJugadores(jugadores: JugadorConClub[], filtros: FiltrosJu
 
     return (
       coincideTexto &&
-      (filtros.posicion === '' || j.posicion === filtros.posicion) &&
+      (filtros.posicion === '' || textoVisible(j.posicion) === filtros.posicion) &&
       (filtros.clubId === '' || j.clubId === Number(filtros.clubId)) &&
-      (filtros.nacionalidad === '' || j.nacionalidad === filtros.nacionalidad) &&
-      (filtros.pieDominante === '' || j.pieDominante === filtros.pieDominante)
+      (filtros.nacionalidad === '' || textoVisible(j.nacionalidad) === filtros.nacionalidad) &&
+      (filtros.pieDominante === '' || textoVisible(j.pieDominante) === filtros.pieDominante)
     );
   });
 }

@@ -35,6 +35,7 @@ interface RespuestaAutenticacion {
 
 const API_URL = '/api/usuarios';
 const TOKEN_KEY = 'rnfc_token';
+const SESION_KEY = 'rnfc_sesion';
 const JWT_SECRET = 'rnfc_jwt_academico_2026';
 const DURACION_TOKEN_MS = 1000 * 60 * 60 * 8;
 const CORREO_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -130,6 +131,83 @@ async function buscarPorCorreo(correo: string): Promise<Usuario[]> {
 // Autenticación y sesión
 
 type PayloadJwt = SesionUsuario & { sub: string; iat: number };
+
+interface ClaimsJwt {
+  sub?: unknown;
+  roles?: unknown;
+  rol?: unknown;
+  id_usuario?: unknown;
+  id_tipo_usuario?: unknown;
+  correo?: unknown;
+  nombre?: unknown;
+  exp?: unknown;
+  iat?: unknown;
+}
+
+type RegistroApi = Record<string, unknown>;
+
+function comoRegistro(valor: unknown): RegistroApi {
+  return valor !== null && typeof valor === 'object' && !Array.isArray(valor)
+    ? (valor as RegistroApi)
+    : {};
+}
+
+function textoApi(valor: unknown): string {
+  return typeof valor === 'string' ? valor.trim() : '';
+}
+
+function numeroApi(valor: unknown): number | null {
+  if (valor === null || valor === undefined || valor === '') return null;
+  const numero = typeof valor === 'number' ? valor : Number(valor);
+  return Number.isInteger(numero) && numero >= 0 ? numero : null;
+}
+
+function rolDesdeValor(valor: unknown): RolUsuario | null {
+  if (typeof valor !== 'string') return null;
+  const rol = valor.toLowerCase();
+  if (rol.includes('admin') || rol.includes('rol_adm')) return 'Admin';
+  if (rol.includes('gestor')) return 'GestorDeportivo';
+  if (rol.includes('usuario')) return 'UsuarioComun';
+  return null;
+}
+
+function rolDeClaims(claims: ClaimsJwt, idTipoUsuario?: number): RolUsuario {
+  const rolDirecto = rolDesdeValor(claims.rol);
+  if (rolDirecto) return rolDirecto;
+
+  const roles = Array.isArray(claims.roles) ? claims.roles : [claims.roles];
+  for (const valor of roles) {
+    const rol = rolDesdeValor(valor);
+    if (rol) return rol;
+  }
+
+  return idTipoUsuario ? rolDeUsuario({ id_tipo_usuario: idTipoUsuario }) : 'UsuarioComun';
+}
+
+function leerSesionGuardada(): SesionUsuario | null {
+  try {
+    const valor = localStorage.getItem(SESION_KEY);
+    if (!valor) return null;
+    const sesion = JSON.parse(valor) as Partial<SesionUsuario>;
+    if (
+      typeof sesion.id_usuario !== 'number' ||
+      typeof sesion.id_tipo_usuario !== 'number' ||
+      typeof sesion.correo !== 'string' ||
+      typeof sesion.nombre !== 'string' ||
+      typeof sesion.rol !== 'string' ||
+      typeof sesion.exp !== 'number'
+    ) {
+      return null;
+    }
+    return sesion as SesionUsuario;
+  } catch {
+    return null;
+  }
+}
+
+function guardarSesion(sesion: SesionUsuario): void {
+  localStorage.setItem(SESION_KEY, JSON.stringify(sesion));
+}
 
 let claveJwt: Promise<CryptoKey> | undefined;
 
@@ -228,22 +306,14 @@ async function verificarToken(token: string): Promise<SesionUsuario | null> {
   }
 }
 
-function decodificarPayloadJwt(token: string): {
-  sub?: string;
-  roles?: string[];
-  exp?: number;
-} | null {
+function decodificarPayloadJwt(token: string): ClaimsJwt | null {
   try {
     const partes = token.split('.');
     if (partes.length !== 3) {
       return null;
     }
-    const payload = JSON.parse(base64UrlATexto(partes[1])) as {
-      sub?: string;
-      roles?: string[];
-      exp?: number;
-    };
-    if (!payload.exp || payload.exp * 1000 <= Date.now()) {
+    const payload = JSON.parse(base64UrlATexto(partes[1])) as ClaimsJwt;
+    if (typeof payload.exp !== 'number' || payload.exp * 1000 <= Date.now()) {
       return null;
     }
     return payload;
@@ -259,25 +329,30 @@ async function actualizarToken(usuario: Usuario): Promise<void> {
 export async function iniciarSesion(
   credenciales: CredencialesLogin,
 ): Promise<RespuestaAutenticacion> {
-  const correo = normalizarCorreo(credenciales.correo);
+  const correoLogin = normalizarCorreo(credenciales.correo);
   const pass = credenciales.pass.trim();
 
-  if (!correo || !pass) {
+  if (!correoLogin || !pass) {
     throw new Error('Ingresa tu correo y contraseña.');
   }
 
-  let token: string;
+  let contenido: unknown;
   try {
     const respuesta = await fetch('/api/usuarios/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: correo, password: pass }),
+      body: JSON.stringify({ email: correoLogin, password: pass }),
     });
     if (!respuesta.ok) {
       throw new Error('Correo o contraseña incorrectos.');
     }
     const texto = await respuesta.text();
-    token = texto.replace(/^"|"$/g, '').trim();
+    try {
+      contenido = JSON.parse(texto) as unknown;
+    } catch {
+      // Compatibilidad con APIs que devuelven el JWT como texto plano.
+      contenido = texto.trim();
+    }
   } catch (error) {
     if (error instanceof Error && error.message === 'Correo o contraseña incorrectos.') {
       throw error;
@@ -285,35 +360,77 @@ export async function iniciarSesion(
     throw new Error('No se pudo conectar con el servidor de autenticación.');
   }
 
+  const respuestaLogin = comoRegistro(contenido);
+  const token =
+    typeof contenido === 'string'
+      ? contenido.trim()
+      : textoApi(respuestaLogin.token);
   const payload = decodificarPayloadJwt(token);
-  if (!payload) {
+  if (!token || !payload) {
     throw new Error('La sesión recibida no es válida.');
   }
 
-  localStorage.setItem(TOKEN_KEY, token);
-  const rolNombre = payload.roles?.[0];
-  const rol: RolUsuario =
-    rolNombre === 'ROL_ADM'
-      ? 'Admin'
-      : rolNombre === 'ROL_GESTOR'
-        ? 'GestorDeportivo'
-        : 'UsuarioComun';
+  const usuarioApi = comoRegistro(respuestaLogin.usuario);
+  const tipoUsuarioApi = usuarioApi.idTipoUsuario ?? usuarioApi.id_tipo_usuario;
+  const tipoUsuario = comoRegistro(tipoUsuarioApi);
+  const idTipoUsuario =
+    numeroApi(
+      typeof tipoUsuarioApi === 'object'
+        ? tipoUsuario.idTipoUsuario ?? tipoUsuario.id_tipo_usuario ?? tipoUsuario.id
+        : tipoUsuarioApi,
+    ) ?? undefined;
+  const nombreTipoUsuario = textoApi(tipoUsuario.nombre);
+  const rol =
+    rolDesdeValor(payload.rol) ??
+    (Array.isArray(payload.roles)
+      ? payload.roles.map(rolDesdeValor).find((valor): valor is RolUsuario => valor !== null)
+      : rolDesdeValor(payload.roles)) ??
+    rolDesdeValor(nombreTipoUsuario) ??
+    (idTipoUsuario ? rolDeUsuario({ id_tipo_usuario: idTipoUsuario }) : 'UsuarioComun');
+  const idUsuario =
+    numeroApi(usuarioApi.idUsuario ?? usuarioApi.id ?? payload.id_usuario) ?? 0;
+  const correo =
+    textoApi(usuarioApi.email ?? usuarioApi.correo) ||
+    textoApi(payload.sub) ||
+    textoApi(payload.correo) ||
+    correoLogin;
+  const nombre =
+    [
+      usuarioApi.primerNombre ?? usuarioApi.pnombre,
+      usuarioApi.segundoNombre ?? usuarioApi.snombre,
+      usuarioApi.primerApellido ?? usuarioApi.papellido,
+      usuarioApi.segundoApellido ?? usuarioApi.sapellido,
+    ]
+      .map(textoApi)
+      .filter(Boolean)
+      .join(' ') ||
+    textoApi(payload.nombre) ||
+    correo;
+  const exp = payload.exp as number;
+  const idTipoUsuarioFinal = idTipoUsuario ?? ID_ROL[rol];
   const sesion: SesionUsuario = {
-    id_usuario: 0,
-    id_tipo_usuario: rol === 'Admin' ? 3 : rol === 'GestorDeportivo' ? 2 : 1,
-    correo: payload.sub ?? correo,
-    nombre: payload.sub ?? correo,
+    id_usuario: idUsuario,
+    id_tipo_usuario: idTipoUsuarioFinal,
+    correo,
+    nombre,
     rol,
-    exp: payload.exp!,
+    exp,
   };
   const usuario: UsuarioPublico = {
-    id: sesion.id_usuario,
-    id_tipo_usuario: sesion.id_tipo_usuario,
-    correo: sesion.correo,
-    fecha_creacion: new Date().toISOString(),
-    pnombre: sesion.nombre,
-    papellido: '',
+    id: idUsuario,
+    id_tipo_usuario: idTipoUsuarioFinal,
+    correo,
+    fecha_creacion:
+      textoApi(usuarioApi.fechaCreacion ?? usuarioApi.fecha_creacion) ||
+      new Date().toISOString(),
+    pnombre: textoApi(usuarioApi.primerNombre ?? usuarioApi.pnombre) || nombre,
+    snombre: textoApi(usuarioApi.segundoNombre ?? usuarioApi.snombre),
+    papellido: textoApi(usuarioApi.primerApellido ?? usuarioApi.papellido),
+    sapellido: textoApi(usuarioApi.segundoApellido ?? usuarioApi.sapellido),
   };
+
+  localStorage.setItem(TOKEN_KEY, token);
+  guardarSesion(sesion);
 
   return { token, sesion, usuario };
 }
@@ -328,25 +445,34 @@ export async function obtenerSesion(): Promise<SesionUsuario | null> {
   if (!sesion) {
     const payload = decodificarPayloadJwt(token);
     if (payload) {
-      const rolNombre = payload.roles?.[0];
-      const rol: RolUsuario =
-        rolNombre === 'ROL_ADM'
-          ? 'Admin'
-          : rolNombre === 'ROL_GESTOR'
-            ? 'GestorDeportivo'
-            : 'UsuarioComun';
+      const sesionGuardada = leerSesionGuardada();
+      const correoToken = textoApi(payload.sub) || textoApi(payload.correo);
+      const cacheCoincide =
+        sesionGuardada !== null &&
+        (!correoToken ||
+          sesionGuardada.correo.toLowerCase() === correoToken.toLowerCase());
+      const idTipoUsuario =
+        numeroApi(payload.id_tipo_usuario) ??
+        (cacheCoincide ? sesionGuardada.id_tipo_usuario : undefined);
+      const rol = rolDeClaims(payload, idTipoUsuario);
       sesion = {
-        id_usuario: 0,
-        id_tipo_usuario: rol === 'Admin' ? 3 : rol === 'GestorDeportivo' ? 2 : 1,
-        correo: payload.sub ?? '',
-        nombre: payload.sub ?? '',
+        id_usuario:
+          numeroApi(payload.id_usuario) ??
+          (cacheCoincide ? sesionGuardada.id_usuario : 0),
+        id_tipo_usuario: idTipoUsuario ?? ID_ROL[rol],
+        correo: correoToken || (cacheCoincide ? sesionGuardada.correo : ''),
+        nombre:
+          textoApi(payload.nombre) ||
+          (cacheCoincide ? sesionGuardada.nombre : correoToken),
         rol,
-        exp: payload.exp!,
+        exp: payload.exp as number,
       };
+      guardarSesion(sesion);
     }
   }
   if (!sesion) {
     localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(SESION_KEY);
   }
 
   return sesion;
@@ -354,6 +480,7 @@ export async function obtenerSesion(): Promise<SesionUsuario | null> {
 
 export function cerrarSesion(): void {
   localStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(SESION_KEY);
 }
 
 // GET - Todos los usuarios

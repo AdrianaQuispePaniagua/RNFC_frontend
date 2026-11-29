@@ -5,6 +5,7 @@ import JugadorCard from '../components/JugadorCard';
 import { obtenerClubes } from '../services/clubes';
 import { obtenerJugadores } from '../services/jugadores';
 import type { SesionUsuario } from '../services/usuario';
+import { textoVisible } from '../utils/datosApi';
 import type { Club } from '../types/Club';
 import type { JugadorConClub, Posicion } from '../types/Jugador';
 import { FILTROS_VACIOS, filtrarJugadores, type FiltrosJugadores as Filtros } from '../utils/jugadores';
@@ -130,7 +131,9 @@ export default function PaginaJugadores() {
     }
   }
 
-  const nacionalidades = [...new Set(jugadores.map((j) => j.nacionalidad))].sort();
+  const nacionalidades = [
+    ...new Set(jugadores.map((j) => textoVisible(j.nacionalidad)).filter(Boolean)),
+  ].sort();
   const resultado = filtrarJugadores(jugadores, filtros);
   const cupoTitularElegido = jugadorElegido
     ? CUPO_TITULARES.find((cupo) => cupo.posicion === jugadorElegido.posicion)
@@ -259,7 +262,7 @@ export default function PaginaJugadores() {
                   {jugadorElegido.club?.nombreCorto ?? 'Sin club'}
                 </p>
                 <p className="mt-1 text-sm text-slate-500">
-                  {jugadorElegido.posicion} · #{jugadorElegido.dorsal}
+                  {textoVisible(jugadorElegido.posicion, 'Posición')} · #{jugadorElegido.dorsal}
                 </p>
               </div>
             </div>
@@ -267,7 +270,7 @@ export default function PaginaJugadores() {
             <dl className="mt-5 grid grid-cols-2 gap-3">
               {[
                 ['Nacionalidad', jugadorElegido.nacionalidad],
-                ['Pie dominante', jugadorElegido.pieDominante],
+                ['Pie dominante', textoVisible(jugadorElegido.pieDominante, 'No informado')],
                 ['Partidos', String(jugadorElegido.partidos)],
                 ['Goles', String(jugadorElegido.goles)],
               ].map(([etiqueta, valor]) => (
