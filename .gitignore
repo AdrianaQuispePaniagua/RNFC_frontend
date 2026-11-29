@@ -31,3 +31,5 @@ CLAUDE.md
 spec/
 AGENTS.md
 pnpm-lock.yaml
+
+.vscode/
